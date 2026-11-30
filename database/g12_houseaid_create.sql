@@ -889,10 +889,228 @@ BEGIN
 END$$
 
 -- MEMBER 1 PROCEDURES ---------------------------------------
--- Put Member 1's procedures here (households).
--- Extra household triggers can go here too.
+
+-- Household procedures
+--   Create  sp_household_matches      (possible matches to review first)
+--           sp_household_create
+--   Read    sp_household_read
+--   Update  sp_household_update
+--   Delete  sp_household_delete
+--   Search  sp_household_search
+-- Report 1  sp_report1_household_participation
+--
+-- Used by create and update only: sp_household_check
+-- (shared triggers already block future dates and a changed hh_no)
+
+CREATE PROCEDURE sp_household_check(
+    IN p_rep_last VARCHAR(80), IN p_rep_frst VARCHAR(100), IN p_address VARCHAR(200),
+    IN p_brgycode VARCHAR(12), IN p_hhsize SMALLINT,
+    IN p_income DECIMAL(12,2), IN p_incdate DATE)
+BEGIN
+  IF COALESCE(TRIM(p_rep_last), '') = '' OR COALESCE(TRIM(p_rep_frst), '') = '' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter the representative''s family name and given name.';
+  END IF;
+  IF COALESCE(TRIM(p_address), '') = '' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter the household address.';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM barangays WHERE brgycode = p_brgycode) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Choose a recognized barangay.';
+  END IF;
+  IF p_hhsize IS NULL OR p_hhsize <= 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Household size must be a whole number greater than 0.';
+  END IF;
+  IF p_income < 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Income cannot be negative.';
+  END IF;
+  -- known income (0 allowed) needs its date; unknown income has none
+  IF (p_income IS NULL) <> (p_incdate IS NULL) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter income and income date together, or leave both blank.';
+  END IF;
+END$$
 
 
+CREATE PROCEDURE sp_household_matches(
+    IN p_rep_last VARCHAR(80), IN p_rep_frst VARCHAR(100), IN p_address VARCHAR(200),
+    IN p_phone VARCHAR(30))
+BEGIN
+  SELECT h.hh_no, h.rep_last, h.rep_frst, h.address, h.brgycode, b.brgyname, h.phone
+    FROM households h
+    JOIN barangays b ON b.brgycode = h.brgycode
+   WHERE (h.rep_last = TRIM(p_rep_last) AND h.rep_frst = TRIM(p_rep_frst))
+      OR h.address = TRIM(p_address)
+      OR h.phone = NULLIF(TRIM(p_phone), '')
+   ORDER BY h.hh_no;
+END$$
+
+
+CREATE PROCEDURE sp_household_create(
+    IN p_hh_no VARCHAR(16), IN p_rep_last VARCHAR(80), IN p_rep_frst VARCHAR(100),
+    IN p_address VARCHAR(200), IN p_brgycode VARCHAR(12), IN p_hhsize SMALLINT,
+    IN p_income DECIMAL(12,2), IN p_incdate DATE, IN p_phone VARCHAR(30),
+    IN p_regdate DATE,
+    IN p_confirm_new BOOLEAN)   -- TRUE after staff reviewed the possible matches
+BEGIN
+  IF COALESCE(TRIM(p_hh_no), '') = '' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter the household reference.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM households WHERE hh_no = TRIM(p_hh_no)) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'That household reference is already registered.';
+  END IF;
+  IF p_regdate IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter the registration date.';
+  END IF;
+  CALL sp_household_check(p_rep_last, p_rep_frst, p_address, p_brgycode,
+                          p_hhsize, p_income, p_incdate);
+  IF p_confirm_new IS NOT TRUE AND EXISTS (SELECT 1 FROM households
+        WHERE (rep_last = TRIM(p_rep_last) AND rep_frst = TRIM(p_rep_frst))
+           OR address = TRIM(p_address)
+           OR phone = NULLIF(TRIM(p_phone), '')) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Possible matching households found. Review them, then confirm this is a new household.';
+  END IF;
+
+  INSERT INTO households (hh_no, rep_last, rep_frst, address, brgycode,
+                          hhsize, income, incdate, phone, regdate)
+  VALUES (TRIM(p_hh_no), TRIM(p_rep_last), TRIM(p_rep_frst), TRIM(p_address), p_brgycode,
+          p_hhsize, p_income, p_incdate, NULLIF(TRIM(p_phone), ''), p_regdate);
+END$$
+
+
+CREATE PROCEDURE sp_household_read(IN p_hh_no VARCHAR(16))
+BEGIN
+  SELECT h.hh_no, h.rep_last, h.rep_frst, h.address, h.brgycode, b.brgyname,
+         h.hhsize, h.income, h.incdate, h.phone, h.regdate
+    FROM households h
+    JOIN barangays b ON b.brgycode = h.brgycode
+   WHERE h.hh_no = p_hh_no;
+
+  -- application references of this household
+  SELECT a.app_no, a.appdate, a.aidtype, a.statcode, s.statname, a.decdate
+    FROM applications a
+    JOIN appstats s ON s.statcode = a.statcode
+   WHERE a.hh_no = p_hh_no
+   ORDER BY a.appdate, a.app_no;
+END$$
+
+
+CREATE PROCEDURE sp_household_update(
+    IN p_hh_no VARCHAR(16),
+    -- new values from the edit form
+    IN p_rep_last VARCHAR(80), IN p_rep_frst VARCHAR(100), IN p_address VARCHAR(200),
+    IN p_brgycode VARCHAR(12), IN p_hhsize SMALLINT, IN p_income DECIMAL(12,2),
+    IN p_incdate DATE, IN p_phone VARCHAR(30),
+    -- the values the form loaded with sp_household_read
+    IN p_old_rep_last VARCHAR(80), IN p_old_rep_frst VARCHAR(100), IN p_old_address VARCHAR(200),
+    IN p_old_brgycode VARCHAR(12), IN p_old_hhsize SMALLINT, IN p_old_income DECIMAL(12,2),
+    IN p_old_incdate DATE, IN p_old_phone VARCHAR(30))
+BEGIN
+  DECLARE v_same INT DEFAULT 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+
+  CALL sp_household_check(p_rep_last, p_rep_frst, p_address, p_brgycode,
+                          p_hhsize, p_income, p_incdate);
+  START TRANSACTION;
+
+  -- lock the row and make sure it still has the values the form loaded
+  -- (<=> also matches blanks; BINARY also notices capital letter changes)
+  SELECT COUNT(*) INTO v_same
+    FROM households
+   WHERE hh_no = p_hh_no
+     AND CAST(rep_last AS BINARY) <=> CAST(p_old_rep_last AS BINARY)
+     AND CAST(rep_frst AS BINARY) <=> CAST(p_old_rep_frst AS BINARY)
+     AND CAST(address  AS BINARY) <=> CAST(p_old_address  AS BINARY)
+     AND brgycode <=> p_old_brgycode
+     AND hhsize   <=> p_old_hhsize
+     AND income   <=> p_old_income
+     AND incdate  <=> p_old_incdate
+     AND CAST(phone AS BINARY) <=> CAST(p_old_phone AS BINARY)
+     FOR UPDATE;
+  IF v_same = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another user changed or deleted this household after you opened it. Reload it and try again.';
+  END IF;
+
+  -- only the current profile changes; applications keep their own saved details
+  UPDATE households
+     SET rep_last = TRIM(p_rep_last), rep_frst = TRIM(p_rep_frst), address = TRIM(p_address),
+         brgycode = p_brgycode, hhsize = p_hhsize, income = p_income, incdate = p_incdate,
+         phone = NULLIF(TRIM(p_phone), '')
+   WHERE hh_no = p_hh_no;
+
+  COMMIT;
+END$$
+
+
+CREATE PROCEDURE sp_household_delete(IN p_hh_no VARCHAR(16), IN p_confirm_erroneous BOOLEAN)
+BEGIN
+  IF p_confirm_erroneous IS NOT TRUE THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Confirm that this registration was entered in error.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM applications WHERE hh_no = p_hh_no) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This household has applications and cannot be deleted.';
+  END IF;
+  DELETE FROM households WHERE hh_no = p_hh_no;
+  IF ROW_COUNT() = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This household no longer exists.';
+  END IF;
+END$$
+
+
+CREATE PROCEDURE sp_household_search(IN p_keyword VARCHAR(200))
+BEGIN
+  -- a blank keyword lists every household
+  SET p_keyword = COALESCE(TRIM(p_keyword), '');
+  SELECT h.hh_no, h.rep_last, h.rep_frst, h.address, h.brgycode, b.brgyname,
+         h.hhsize, h.income, h.incdate, h.phone, h.regdate
+    FROM households h
+    JOIN barangays b ON b.brgycode = h.brgycode
+   WHERE p_keyword = ''
+      OR LOCATE(p_keyword, h.hh_no)    > 0
+      OR LOCATE(p_keyword, h.rep_last) > 0
+      OR LOCATE(p_keyword, h.rep_frst) > 0
+      OR LOCATE(p_keyword, h.address)  > 0
+      OR LOCATE(p_keyword, h.brgycode) > 0
+      OR LOCATE(p_keyword, b.brgyname) > 0
+      OR LOCATE(p_keyword, h.phone)    > 0
+   ORDER BY h.rep_last, h.rep_frst, h.hh_no;
+END$$
+
+
+CREATE PROCEDURE sp_report1_household_participation(
+    IN p_from DATE, IN p_to DATE, IN p_hh_no VARCHAR(16), IN p_rep_last VARCHAR(80),
+    IN p_brgycode VARCHAR(12), IN p_aidtype VARCHAR(20), IN p_min_count INT)
+BEGIN
+  IF p_from IS NULL OR p_to IS NULL OR p_from > p_to THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter both dates, with the first no later than the last.';
+  END IF;
+  IF p_min_count IS NULL OR p_min_count < 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The minimum application count must be a whole number of 0 or more.';
+  END IF;
+  -- a blank filter means no restriction
+  SET p_hh_no    = NULLIF(TRIM(p_hh_no), '');
+  SET p_rep_last = NULLIF(TRIM(p_rep_last), '');
+  SET p_brgycode = NULLIF(TRIM(p_brgycode), '');
+  SET p_aidtype  = NULLIF(TRIM(p_aidtype), '');
+  IF p_aidtype NOT IN ('HousingPlacement', 'HomeRepair') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The stream must be HousingPlacement or HomeRepair.';
+  END IF;
+
+  -- application filters stay in ON so households with no applications are kept
+  SELECT h.hh_no, h.rep_last, h.rep_frst, h.brgycode, b.brgyname,
+         COUNT(a.app_no)           AS application_count,
+         COUNT(DISTINCT a.aidtype) AS stream_count
+    FROM households h
+    JOIN barangays b ON b.brgycode = h.brgycode
+    LEFT JOIN applications a
+           ON a.hh_no = h.hh_no
+          AND a.appdate >= p_from AND a.appdate <= p_to
+          AND (p_aidtype IS NULL OR a.aidtype = p_aidtype)
+   WHERE h.regdate <= p_to
+     AND (p_hh_no    IS NULL OR h.hh_no = p_hh_no)
+     AND (p_rep_last IS NULL OR LOCATE(p_rep_last, h.rep_last) > 0)
+     AND (p_brgycode IS NULL OR h.brgycode = p_brgycode)
+   GROUP BY h.hh_no, h.rep_last, h.rep_frst, h.brgycode, b.brgyname
+  HAVING COUNT(a.app_no) >= p_min_count
+   ORDER BY application_count DESC, h.hh_no;
+END$$
 
 -- MEMBER 3 PROCEDURES ---------------------------------------
 -- Put Member 3's procedures here (applications, placementapps, repairapps).
@@ -936,6 +1154,12 @@ GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_alloc_search TO g12_staff;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report2_unit_allocation_activity TO g12_staff;
 
 -- MEMBER 1: add GRANT EXECUTE lines for your procedures here (not delete)
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_matches TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_create TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_read TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_update TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_search TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report1_household_participation TO g12_staff;
 
 -- MEMBER 3: add GRANT EXECUTE lines for your procedures here (not delete)
 
@@ -945,3 +1169,4 @@ GRANT g12_staff TO g12_supervisor;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_delete TO g12_supervisor;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_alloc_delete_erroneous TO g12_supervisor;
 -- MEMBERS 1, 3, 4: add your delete procedures here, granted to g12_supervisor only
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_delete TO g12_supervisor;
