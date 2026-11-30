@@ -1116,6 +1116,418 @@ END$$
 -- Put Member 3's procedures here (applications, placementapps, repairapps).
 -- Extra application triggers can go here too.
 
+-- Application procedures
+--   Create  sp_application_create
+--   Read    sp_application_read
+--   Update  sp_application_update    (snapshot + stream details)
+--           sp_application_decide    (state / decision date)
+--   Delete  sp_application_delete
+--   Search  sp_application_search
+-- Report 3  sp_report3_applications_by_locality
+--
+-- Used by create and update only: sp_application_check
+-- (the shared triggers already block future dates, a changed app_no,
+--  approval without stream details, and edits once allocations/releases exist)
+
+CREATE PROCEDURE sp_application_check(
+    IN p_hh_no VARCHAR(16), IN p_appdate DATE, IN p_aidtype VARCHAR(20),
+    IN p_hhsize SMALLINT, IN p_income DECIMAL(12,2), IN p_incdate DATE,
+    IN p_brgycode VARCHAR(12),
+    IN p_fromaddr VARCHAR(200), IN p_needby DATE,
+    IN p_propref VARCHAR(60), IN p_workdesc VARCHAR(500))
+BEGIN
+  DECLARE v_reg DATE DEFAULT NULL;
+
+  SELECT regdate INTO v_reg FROM households WHERE hh_no = p_hh_no;
+  IF v_reg IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Choose an existing registered household.';
+  END IF;
+  IF p_appdate IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter the application date.';
+  END IF;
+  IF p_appdate < v_reg THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The application date cannot be earlier than the household registration date.';
+  END IF;
+  IF p_appdate > CURDATE() THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The application date cannot be in the future.';
+  END IF;
+  IF p_aidtype IS NULL OR p_aidtype NOT IN ('HousingPlacement', 'HomeRepair') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The stream must be HousingPlacement or HomeRepair.';
+  END IF;
+  IF p_hhsize IS NULL OR p_hhsize <= 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Household size must be a whole number greater than 0.';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM barangays WHERE brgycode = p_brgycode) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Choose a recognized barangay.';
+  END IF;
+  IF p_income < 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Income cannot be negative.';
+  END IF;
+  -- known income (0 allowed) needs its date; unknown income has none
+  IF (p_income IS NULL) <> (p_incdate IS NULL) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter income and income date together, or leave both blank.';
+  END IF;
+  IF p_incdate > CURDATE() THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The income date cannot be in the future.';
+  END IF;
+
+  -- stream details: complete for the chosen stream, blank for the other
+  IF p_aidtype = 'HousingPlacement' THEN
+    IF COALESCE(TRIM(p_fromaddr), '') = '' OR p_needby IS NULL THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A placement request needs the originating address and the requested placement date.';
+    END IF;
+    IF COALESCE(TRIM(p_propref), '') <> '' OR COALESCE(TRIM(p_workdesc), '') <> '' THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Repair details must be blank for a placement request.';
+    END IF;
+  ELSE
+    IF COALESCE(TRIM(p_propref), '') = '' OR COALESCE(TRIM(p_workdesc), '') = '' THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A repair request needs the property reference and the work description.';
+    END IF;
+    IF COALESCE(TRIM(p_fromaddr), '') <> '' OR p_needby IS NOT NULL THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Placement details must be blank for a repair request.';
+    END IF;
+  END IF;
+END$$
+
+
+-- Saves the application (state Submitted) and its stream details together.
+-- Leave p_app_no blank to have the next number issued (HA-year-00000).
+CREATE PROCEDURE sp_application_create(
+    IN p_app_no VARCHAR(20), IN p_hh_no VARCHAR(16), IN p_appdate DATE,
+    IN p_aidtype VARCHAR(20), IN p_hhsize SMALLINT,
+    IN p_income DECIMAL(12,2), IN p_incdate DATE, IN p_brgycode VARCHAR(12),
+    IN p_fromaddr VARCHAR(200), IN p_needby DATE,
+    IN p_propref VARCHAR(60), IN p_workdesc VARCHAR(500))
+BEGIN
+  DECLARE v_no VARCHAR(20);
+  DECLARE v_n  INT DEFAULT 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+
+  CALL sp_application_check(p_hh_no, p_appdate, p_aidtype, p_hhsize, p_income,
+                            p_incdate, p_brgycode, p_fromaddr, p_needby, p_propref, p_workdesc);
+
+  START TRANSACTION;
+
+  IF COALESCE(TRIM(p_app_no), '') = '' THEN
+    SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(app_no, '-', -1) AS UNSIGNED)), 0) + 1
+      INTO v_n FROM applications;
+    SET v_no = CONCAT('HA-', YEAR(p_appdate), '-', LPAD(v_n, 5, '0'));
+  ELSE
+    SET v_no = TRIM(p_app_no);
+    IF EXISTS (SELECT 1 FROM applications WHERE app_no = v_no) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'That application reference already exists.';
+    END IF;
+  END IF;
+
+  INSERT INTO applications (app_no, hh_no, appdate, aidtype, statcode, decdate,
+                            hhsize, income, incdate, brgycode)
+  VALUES (v_no, p_hh_no, p_appdate, p_aidtype, 'SUB', NULL,
+          p_hhsize, p_income, p_incdate, p_brgycode);
+
+  IF p_aidtype = 'HousingPlacement' THEN
+    INSERT INTO placementapps (app_no, fromaddr, needby)
+    VALUES (v_no, TRIM(p_fromaddr), p_needby);
+  ELSE
+    INSERT INTO repairapps (app_no, propref, workdesc)
+    VALUES (v_no, TRIM(p_propref), TRIM(p_workdesc));
+  END IF;
+
+  COMMIT;
+  SELECT v_no AS app_no;     -- the number that was issued
+END$$
+
+
+-- Result 1: the application and its stream details
+-- Result 2: linked allocations (view only)
+-- Result 3: linked releases (view only)
+CREATE PROCEDURE sp_application_read(IN p_app_no VARCHAR(20))
+BEGIN
+  SELECT a.app_no, a.hh_no, h.rep_last, h.rep_frst, a.appdate, a.aidtype,
+         a.statcode, s.statname, a.decdate,
+         a.hhsize, a.income, a.incdate, a.brgycode, b.brgyname,
+         p.fromaddr, p.needby, r.propref, r.workdesc
+    FROM applications a
+    JOIN households h ON h.hh_no    = a.hh_no
+    JOIN barangays  b ON b.brgycode = a.brgycode
+    JOIN appstats   s ON s.statcode = a.statcode
+    LEFT JOIN placementapps p ON p.app_no = a.app_no
+    LEFT JOIN repairapps    r ON r.app_no = a.app_no
+   WHERE a.app_no = p_app_no;
+
+  SELECT al.alloc_no, al.unit_no, al.allocdt, st.statname, al.moveindt, al.enddate
+    FROM allocations al
+    JOIN allocstats st ON st.statcode = al.statcode
+   WHERE al.app_no = p_app_no
+   ORDER BY al.allocdt DESC, al.alloc_no DESC;
+
+  SELECT rl.rel_no, rl.reldate, pu.purpname, rl.reltype,
+         c.amount, pm.modename, c.payref,
+         i.itemname, k.qty, i.measure
+    FROM releases rl
+    JOIN purposes pu ON pu.purpcode = rl.purpcode
+    LEFT JOIN cashreleases   c  ON c.rel_no    = rl.rel_no
+    LEFT JOIN paymodes       pm ON pm.modecode = c.modecode
+    LEFT JOIN inkindreleases k  ON k.rel_no    = rl.rel_no
+    LEFT JOIN items          i  ON i.itemcode  = k.itemcode
+   WHERE rl.app_no = p_app_no
+   ORDER BY rl.reldate DESC, rl.rel_no DESC;
+END$$
+
+
+-- Corrects the application-time facts and the stream details.
+-- The household, stream, number and state are NOT changed here.
+CREATE PROCEDURE sp_application_update(
+    IN p_app_no VARCHAR(20),
+    -- new values from the edit form
+    IN p_appdate DATE, IN p_hhsize SMALLINT, IN p_income DECIMAL(12,2),
+    IN p_incdate DATE, IN p_brgycode VARCHAR(12),
+    IN p_fromaddr VARCHAR(200), IN p_needby DATE,
+    IN p_propref VARCHAR(60), IN p_workdesc VARCHAR(500),
+    -- the values the form loaded with sp_application_read
+    IN p_old_appdate DATE, IN p_old_hhsize SMALLINT, IN p_old_income DECIMAL(12,2),
+    IN p_old_incdate DATE, IN p_old_brgycode VARCHAR(12),
+    IN p_old_fromaddr VARCHAR(200), IN p_old_needby DATE,
+    IN p_old_propref VARCHAR(60), IN p_old_workdesc VARCHAR(500))
+BEGIN
+  DECLARE v_hh   VARCHAR(16) DEFAULT NULL;
+  DECLARE v_type VARCHAR(20) DEFAULT NULL;
+  DECLARE v_dec  DATE        DEFAULT NULL;
+  DECLARE v_same INT         DEFAULT 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+
+  START TRANSACTION;
+
+  -- lock the row and make sure it still has the values the form loaded
+  SELECT hh_no, aidtype, decdate INTO v_hh, v_type, v_dec
+    FROM applications
+   WHERE app_no   = p_app_no
+     AND appdate  <=> p_old_appdate
+     AND hhsize   <=> p_old_hhsize
+     AND income   <=> p_old_income
+     AND incdate  <=> p_old_incdate
+     AND brgycode <=> p_old_brgycode
+     FOR UPDATE;
+  IF v_type IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another user changed or deleted this application after you opened it. Reload it and try again.';
+  END IF;
+
+  IF v_type = 'HousingPlacement' THEN
+    SELECT COUNT(*) INTO v_same FROM placementapps
+     WHERE app_no = p_app_no
+       AND CAST(fromaddr AS BINARY) <=> CAST(p_old_fromaddr AS BINARY)
+       AND needby <=> p_old_needby
+       FOR UPDATE;
+  ELSE
+    SELECT COUNT(*) INTO v_same FROM repairapps
+     WHERE app_no = p_app_no
+       AND CAST(propref  AS BINARY) <=> CAST(p_old_propref  AS BINARY)
+       AND CAST(workdesc AS BINARY) <=> CAST(p_old_workdesc AS BINARY)
+       FOR UPDATE;
+  END IF;
+  IF v_same = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another user changed this application after you opened it. Reload it and try again.';
+  END IF;
+
+  CALL sp_application_check(v_hh, p_appdate, v_type, p_hhsize, p_income,
+                            p_incdate, p_brgycode, p_fromaddr, p_needby, p_propref, p_workdesc);
+
+  IF v_dec IS NOT NULL AND p_appdate > v_dec THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The application date cannot be later than its decision date.';
+  END IF;
+
+  -- once a unit or a release depends on the approval, keep the saved facts intact
+  IF (NOT (p_appdate <=> p_old_appdate) OR NOT (p_hhsize <=> p_old_hhsize)
+      OR NOT (p_income <=> p_old_income) OR NOT (p_incdate <=> p_old_incdate)
+      OR NOT (p_brgycode <=> p_old_brgycode))
+     AND (EXISTS (SELECT 1 FROM allocations WHERE app_no = p_app_no)
+          OR EXISTS (SELECT 1 FROM releases WHERE app_no = p_app_no)) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Allocations or releases depend on this application, so its date and application-time household facts cannot be changed. Only the request details may be corrected.';
+  END IF;
+
+  UPDATE applications
+     SET appdate = p_appdate, hhsize = p_hhsize, income = p_income,
+         incdate = p_incdate, brgycode = p_brgycode
+   WHERE app_no = p_app_no;
+
+  IF v_type = 'HousingPlacement' THEN
+    UPDATE placementapps SET fromaddr = TRIM(p_fromaddr), needby = p_needby
+     WHERE app_no = p_app_no;
+  ELSE
+    UPDATE repairapps SET propref = TRIM(p_propref), workdesc = TRIM(p_workdesc)
+     WHERE app_no = p_app_no;
+  END IF;
+
+  COMMIT;
+END$$
+
+
+-- Changes the state and records the decision date (Approved / Rejected need one).
+CREATE PROCEDURE sp_application_decide(
+    IN p_app_no VARCHAR(20), IN p_new_statcode VARCHAR(3), IN p_decdate DATE,
+    -- the values the form loaded with sp_application_read
+    IN p_old_statcode VARCHAR(3), IN p_old_decdate DATE)
+BEGIN
+  DECLARE v_appdate DATE DEFAULT NULL;
+  DECLARE v_decided BOOLEAN;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+
+  IF NOT EXISTS (SELECT 1 FROM appstats WHERE statcode = p_new_statcode AND active = 1) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Choose a recognized application state.';
+  END IF;
+  IF p_new_statcode = p_old_statcode THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The application already has that state.';
+  END IF;
+  SET v_decided = p_new_statcode IN ('APR', 'REJ');
+
+  START TRANSACTION;
+
+  SELECT appdate INTO v_appdate
+    FROM applications
+   WHERE app_no  = p_app_no
+     AND statcode = p_old_statcode
+     AND decdate <=> p_old_decdate
+     FOR UPDATE;
+  IF v_appdate IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another user changed or deleted this application after you opened it. Reload it and try again.';
+  END IF;
+
+  IF v_decided THEN
+    IF p_decdate IS NULL THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Approved and Rejected applications need a decision date.';
+    END IF;
+    IF p_decdate < v_appdate THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The decision date cannot be earlier than the application date.';
+    END IF;
+    IF p_decdate > CURDATE() THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The decision date cannot be in the future.';
+    END IF;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM allocations WHERE app_no = p_app_no)
+     OR EXISTS (SELECT 1 FROM releases WHERE app_no = p_app_no) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Allocations or releases depend on this application, so its state cannot be changed.';
+  END IF;
+
+  UPDATE applications
+     SET statcode = p_new_statcode,
+         decdate  = IF(v_decided, p_decdate, NULL)
+   WHERE app_no = p_app_no;
+
+  COMMIT;
+END$$
+
+
+-- Only for an application entered in error with nothing depending on it.
+CREATE PROCEDURE sp_application_delete(IN p_app_no VARCHAR(20), IN p_confirm_erroneous BOOLEAN)
+BEGIN
+  DECLARE v_found INT DEFAULT 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+
+  IF p_confirm_erroneous IS NOT TRUE THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Confirm that this application was entered in error.';
+  END IF;
+
+  START TRANSACTION;
+
+  SELECT COUNT(*) INTO v_found FROM applications WHERE app_no = p_app_no FOR UPDATE;
+  IF v_found = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This application no longer exists.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM allocations WHERE app_no = p_app_no)
+     OR EXISTS (SELECT 1 FROM releases WHERE app_no = p_app_no) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This application has allocations or releases and cannot be deleted.';
+  END IF;
+
+  DELETE FROM placementapps WHERE app_no = p_app_no;
+  DELETE FROM repairapps    WHERE app_no = p_app_no;
+  DELETE FROM applications  WHERE app_no = p_app_no;
+
+  COMMIT;
+END$$
+
+
+-- Blank filters mean "no restriction". p_date_basis: 'APP' (default) or 'DEC'.
+CREATE PROCEDURE sp_application_search(
+    IN p_app_no VARCHAR(20), IN p_hh_no VARCHAR(16), IN p_rep_name VARCHAR(100),
+    IN p_date_basis VARCHAR(3), IN p_from DATE, IN p_to DATE,
+    IN p_aidtype VARCHAR(20), IN p_brgycode VARCHAR(12), IN p_statcode VARCHAR(3))
+BEGIN
+  SET p_app_no   = NULLIF(TRIM(p_app_no), '');
+  SET p_hh_no    = NULLIF(TRIM(p_hh_no), '');
+  SET p_rep_name = NULLIF(TRIM(p_rep_name), '');
+  SET p_aidtype  = NULLIF(TRIM(p_aidtype), '');
+  SET p_brgycode = NULLIF(TRIM(p_brgycode), '');
+  SET p_statcode = NULLIF(TRIM(p_statcode), '');
+  SET p_date_basis = COALESCE(NULLIF(TRIM(p_date_basis), ''), 'APP');
+
+  IF p_date_basis NOT IN ('APP', 'DEC') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The date basis must be APP (application date) or DEC (decision date).';
+  END IF;
+  IF p_from IS NOT NULL AND p_to IS NOT NULL AND p_from > p_to THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The first date must be no later than the last date.';
+  END IF;
+  IF p_aidtype NOT IN ('HousingPlacement', 'HomeRepair') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The stream must be HousingPlacement or HomeRepair.';
+  END IF;
+
+  SELECT a.app_no, a.hh_no, CONCAT(h.rep_last, ', ', h.rep_frst) AS representative,
+         a.appdate, a.aidtype, a.hhsize, a.brgycode, b.brgyname,
+         s.statname, a.decdate
+    FROM applications a
+    JOIN households h ON h.hh_no    = a.hh_no
+    JOIN barangays  b ON b.brgycode = a.brgycode
+    JOIN appstats   s ON s.statcode = a.statcode
+   WHERE (p_app_no   IS NULL OR LOCATE(p_app_no, a.app_no) > 0)
+     AND (p_hh_no    IS NULL OR LOCATE(p_hh_no, a.hh_no)   > 0)
+     AND (p_rep_name IS NULL OR LOCATE(p_rep_name, h.rep_last) > 0
+                             OR LOCATE(p_rep_name, h.rep_frst) > 0)
+     AND (p_from IS NULL OR IF(p_date_basis = 'DEC', a.decdate, a.appdate) >= p_from)
+     AND (p_to   IS NULL OR IF(p_date_basis = 'DEC', a.decdate, a.appdate) <= p_to)
+     AND (p_aidtype  IS NULL OR a.aidtype  = p_aidtype)
+     AND (p_brgycode IS NULL OR a.brgycode = p_brgycode)
+     AND (p_statcode IS NULL OR a.statcode = p_statcode)
+   ORDER BY a.appdate DESC, a.app_no;
+END$$
+
+
+-- Report 3: one row per application-time barangay + stream + current state.
+-- Only the applications table is counted, so allocations and releases can never
+-- multiply the numbers.
+  
+CREATE PROCEDURE sp_report3_applications_by_locality(
+    IN p_from DATE, IN p_to DATE, IN p_brgycode VARCHAR(12), IN p_aidtype VARCHAR(20),
+    IN p_statcode VARCHAR(3), IN p_min_count INT)
+BEGIN
+  IF p_from IS NULL OR p_to IS NULL OR p_from > p_to THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter both dates, with the first no later than the last.';
+  END IF;
+  IF p_min_count IS NULL OR p_min_count < 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The minimum application count must be a whole number of 0 or more.';
+  END IF;
+  SET p_brgycode = NULLIF(TRIM(p_brgycode), '');
+  SET p_aidtype  = NULLIF(TRIM(p_aidtype), '');
+  SET p_statcode = NULLIF(TRIM(p_statcode), '');
+  IF p_aidtype NOT IN ('HousingPlacement', 'HomeRepair') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The stream must be HousingPlacement or HomeRepair.';
+  END IF;
+
+  SELECT a.brgycode, b.brgyname, a.aidtype, s.statname,
+         COUNT(*)                AS application_count,
+         COUNT(DISTINCT a.hh_no) AS household_count
+    FROM applications a
+    JOIN barangays b ON b.brgycode = a.brgycode
+    JOIN appstats  s ON s.statcode = a.statcode
+   WHERE a.appdate >= p_from AND a.appdate <= p_to
+     AND (p_brgycode IS NULL OR a.brgycode = p_brgycode)
+     AND (p_aidtype  IS NULL OR a.aidtype  = p_aidtype)
+     AND (p_statcode IS NULL OR a.statcode = p_statcode)
+   GROUP BY a.brgycode, b.brgyname, a.aidtype, s.statname
+  HAVING COUNT(*) >= p_min_count
+   ORDER BY application_count DESC, a.brgycode, CAST(a.aidtype AS CHAR), s.statname;
+END$$
+
+
+
 
 
 -- MEMBER 4 PROCEDURES ---------------------------------------
@@ -1162,6 +1574,13 @@ GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_search TO g12_staff;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report1_household_participation TO g12_staff;
 
 -- MEMBER 3: add GRANT EXECUTE lines for your procedures here (not delete)
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_create TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_read TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_update TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_decide TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_search TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report3_applications_by_locality TO g12_staff;
+
 
 -- MEMBER 4: add GRANT EXECUTE lines for your procedures here (not delete)
 
