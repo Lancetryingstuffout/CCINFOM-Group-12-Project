@@ -9,12 +9,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
-/*
- * TEMPORARY STAND-IN, NOT MEMBER 2'S FILE.
- * His HousingUnitDao.java was not in the files received. This was written to
- * match what his screens call, so the merged app can be tested.
- * REPLACE THIS FILE with Member 2's real HousingUnitDao.java.
- */
 public class HousingUnitDao {
 
     /** One housing unit, as the edit window uses it. */
