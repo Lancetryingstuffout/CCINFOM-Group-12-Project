@@ -1,0 +1,36 @@
+import GUI.Member1Frame;
+import GUI.Member2Frame;
+import GUI.Member3Frame;
+import GUI.Member4Frame;
+
+import javax.swing.*;
+import java.awt.*;
+
+public class Main {
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            JFrame menu = new JFrame("Housing and Amelioration Program Management");
+            JPanel p = new JPanel(new GridLayout(5, 1, 10, 10));
+            p.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+
+            JButton households   = new JButton("Households");
+            JButton units        = new JButton("Housing Units and Allocations");
+            JButton applications = new JButton("Applications");
+            JButton releases     = new JButton("Assistance Releases");
+            JButton exit         = new JButton("Exit");
+
+            households.addActionListener(e -> Member1Frame.open());
+            units.addActionListener(e -> Member2Frame.open());
+            applications.addActionListener(e -> Member3Frame.open());
+            releases.addActionListener(e -> Member4Frame.open());
+            exit.addActionListener(e -> System.exit(0));
+
+            for (JButton b : new JButton[]{households, units, applications, releases, exit}) p.add(b);
+            menu.setContentPane(p);
+            menu.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);   // only the menu exits the app
+            menu.setSize(420, 320);
+            menu.setLocationRelativeTo(null);
+            menu.setVisible(true);
+        });
+    }
+}
