@@ -11,7 +11,7 @@ import java.util.List;
 
 public class ReleaseDao {
 
-    /** One release, as the edit window uses it. */
+    // One release, as the edit window uses it
     public static class Release {
         public String relNo, appNo, purpCode, relType, remarks;
         public LocalDate relDate;
@@ -28,9 +28,7 @@ public class ReleaseDao {
         this.con = con;
     }
 
-    // ---- dropdown choices: {code, name} ----
 
-    /** Approved applications that can receive a release. Columns: app_no, hh_no, representative, aidtype, decdate, state. */
     public List<Object[]> eligibleApplications(String keyword) throws SQLException {
         return rows("CALL sp_release_applications(?)", keyword);
     }
@@ -43,17 +41,16 @@ public class ReleaseDao {
         return pairs("SELECT modecode, modename FROM paymodes WHERE active = 1 ORDER BY modename");
     }
 
-    /** Barangays for the Report 4 filter (matched against the application-time barangay). */
+    // Barangays for the Report 4 filter 
     public List<String[]> barangays() throws SQLException {
         return pairs("SELECT brgycode, brgyname FROM barangays ORDER BY brgyname");
     }
 
-    /** Item catalog for in-kind releases. Columns: itemcode, itemname, measure. */
     public List<Object[]> items(String keyword) throws SQLException {
         return rows("CALL sp_release_items(?)", keyword);
     }
 
-    // ---- releases ----
+    // releases 
 
     public List<Object[]> searchReleases(String relNo, String appNo, String hhNo,
                                          LocalDate from, LocalDate to, String purpCode, String relType,
@@ -62,7 +59,7 @@ public class ReleaseDao {
                 relNo, appNo, hhNo, text(from), text(to), purpCode, relType, modeCode, payRef, itemCode);
     }
 
-    /** Null if the release no longer exists. */
+    // Null if the release no longer exists
     public Release readRelease(String relNo) throws SQLException {
         try (PreparedStatement ps = prepare("CALL sp_release_read(?)", relNo)) {
             ps.execute();
@@ -123,16 +120,15 @@ public class ReleaseDao {
         run("CALL sp_release_delete_erroneous(?, ?)", relNo, confirmed);
     }
 
-    // ---- Report 4 ----
+    // Report 4 
 
-    /** The header line the report window must display. */
+    // The header line the report window must display
     public static class ReportHeader {
         public String title, owner, dateBasis, stream, purpose, method, brgy;
         public LocalDate from, to;
         public BigDecimal minimum;
     }
 
-    /** Runs the report; the procedure returns its header first, then the data rows. */
     public ReportResult report4(LocalDate from, LocalDate to, String aidType, String purpCode,
                                 String modeCode, String brgyCode, BigDecimal minTotal) throws SQLException {
         try (PreparedStatement ps = prepare("CALL sp_report4_cash_releases(?, ?, ?, ?, ?, ?, ?)",
@@ -174,7 +170,6 @@ public class ReleaseDao {
         }
     }
 
-    /** The message shown to the user for a database error. */
     public static String userMessage(SQLException e) {
         switch (e.getErrorCode()) {
             case 1370, 1142:
