@@ -54,7 +54,7 @@ public class ApplicationDao {
         return pairs("SELECT statcode, statname FROM appstats WHERE active = 1 ORDER BY statname");
     }
 
-    // label, label
+    
     public List<String[]> streams() {
         List<String[]> out = new ArrayList<>();
         out.add(new String[] {PLACEMENT, PLACEMENT});
@@ -62,9 +62,9 @@ public class ApplicationDao {
         return out;
     }
 
-    // ---- households (read only, for choosing who applies) ----
+    //  households 
 
-    /** Blank keyword lists every household. Uses Member 1's search procedure. */
+    // Blank keyword lists every household
     public List<Object[]> searchHouseholds(String keyword) throws SQLException {
         return rows("CALL sp_household_search(?)", keyword);
     }
@@ -91,7 +91,7 @@ public class ApplicationDao {
         }
     }
 
-    // ---- applications ----
+    // applicataions
 
     // dateBasis is "APP" (application date) or "DEC" (decision date).
     public List<Object[]> searchApplications(String appNo, String hhNo, String repName,
@@ -101,7 +101,7 @@ public class ApplicationDao {
                 appNo, hhNo, repName, dateBasis, text(from), text(to), stream, barangay, state);
     }
 
-    /** Null if the application no longer exists. */
+    // Null if the application no longer exists
     public Application readApplication(String appNo) throws SQLException {
         try (PreparedStatement ps = prepare("CALL sp_application_read(?)", appNo)) {
             ps.execute();
@@ -133,19 +133,20 @@ public class ApplicationDao {
         }
     }
 
-    /** Linked allocations (view only). */
+    // Linked allocations (view only).
     public List<Object[]> readAllocations(String appNo) throws SQLException {
         return readResult(appNo, 1);
     }
 
-    /** Linked releases (view only). */
+    // Linked releases (view only).
     public List<Object[]> readReleases(String appNo) throws SQLException {
         return readResult(appNo, 2);
     }
 
-    /**
-     * Saves the application (state Submitted) and its stream details together.
-     * Leave appNo blank to have the next number issued. Returns the saved number.
+    /*
+      Saves the application (state Submitted) and its stream details together
+      Leave appNo blank to have the next number issued 
+      Returns the saved number
      */
     public String createApplication(Application a) throws SQLException {
         try (PreparedStatement ps = prepare(
@@ -180,19 +181,19 @@ public class ApplicationDao {
                 old.fromAddr, text(old.needBy), old.propRef, old.workDesc);
     }
 
-    /** Changes the state; Approved and Rejected need a decision date. */
+    // Changes the state
     public void decide(String appNo, String newStat, LocalDate decDate,
                        String oldStat, LocalDate oldDecDate) throws SQLException {
         run("CALL sp_application_decide(?, ?, ?, ?, ?)",
                 appNo, newStat, text(decDate), oldStat, text(oldDecDate));
     }
 
-    /** Only for an application entered in error with nothing depending on it. */
+    // Only for an application entered in error with nothing depending on it
     public void deleteApplication(String appNo, boolean confirmed) throws SQLException {
         run("CALL sp_application_delete(?, ?)", appNo, confirmed);
     }
 
-    // ---- Report 3 ----
+    // Report 3 
 
     public List<Object[]> report3(LocalDate from, LocalDate to, String barangay, String stream,
                                   String state, int minimum) throws SQLException {
@@ -200,7 +201,7 @@ public class ApplicationDao {
                 text(from), text(to), barangay, stream, state, minimum);
     }
 
-    /** The message shown to the user for a database error. */
+    // The message shown to the user for a database error
     public static String userMessage(SQLException e) {
         switch (e.getErrorCode()) {
             case 1370, 1142:
@@ -218,9 +219,8 @@ public class ApplicationDao {
         }
     }
 
-    // ---- helpers ----
+    // helpers 
 
-    /** Result set number 0 = application, 1 = allocations, 2 = releases. */
     private List<Object[]> readResult(String appNo, int index) throws SQLException {
         try (PreparedStatement ps = prepare("CALL sp_application_read(?)", appNo)) {
             ps.execute();
