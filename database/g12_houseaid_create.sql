@@ -1119,8 +1119,322 @@ END$$
 
 
 -- MEMBER 4 PROCEDURES ---------------------------------------
--- Put Member 4's procedures here (releases, cashreleases, inkindreleases).
--- Extra release triggers can go here too.
+-- Release procedures
+--   Create  sp_release_check_app       (approved application the release belongs to)
+--           sp_release_create_cash
+--           sp_release_create_inkind
+--   Read    sp_release_read
+--   Update  sp_release_correct
+--   Delete  sp_release_delete_erroneous
+--   Search  sp_release_search
+--   Lists   sp_release_applications    (approved applications eligible for a release)
+--           sp_release_paymodes        (active payment methods)
+--           sp_release_purposes        (active purposes)
+--           sp_release_items           (item catalog for in-kind)
+-- Report 4  sp_report4_cash_releases
+--
+-- Extra release triggers (update protection for the detail tables)
+
+CREATE TRIGGER trg_cashreleases_bu BEFORE UPDATE ON cashreleases FOR EACH ROW
+BEGIN
+  IF NEW.rel_no <> OLD.rel_no THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The release reference cannot be changed.';
+  END IF;
+END$$
+
+CREATE TRIGGER trg_inkindreleases_bu BEFORE UPDATE ON inkindreleases FOR EACH ROW
+BEGIN
+  IF NEW.rel_no <> OLD.rel_no THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The release reference cannot be changed.';
+  END IF;
+  IF NEW.itemcode <> OLD.itemcode THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The item on a saved in-kind release cannot be changed. Delete the erroneous entry and record a new one.';
+  END IF;
+END$$
+
+
+CREATE PROCEDURE sp_release_check_app(IN p_app_no VARCHAR(20))
+BEGIN
+  DECLARE v_stat VARCHAR(3);
+  SELECT statcode INTO v_stat FROM applications WHERE app_no = p_app_no;
+  IF v_stat IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'That application reference does not exist.';
+  END IF;
+  IF v_stat <> 'APR' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Only an approved application can receive a release.';
+  END IF;
+END$$
+
+
+CREATE PROCEDURE sp_release_create_cash(
+    IN p_rel_no VARCHAR(24), IN p_app_no VARCHAR(20), IN p_reldate DATE,
+    IN p_purpcode VARCHAR(3), IN p_amount DECIMAL(12,2), IN p_modecode VARCHAR(3),
+    IN p_payref VARCHAR(60), IN p_remarks VARCHAR(500))
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+  START TRANSACTION;
+
+  IF EXISTS (SELECT 1 FROM releases WHERE rel_no = TRIM(p_rel_no)) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'That release reference already exists.';
+  END IF;
+  CALL sp_release_check_app(p_app_no);
+
+  INSERT INTO releases (rel_no, app_no, reldate, purpcode, reltype, remarks)
+  VALUES (TRIM(p_rel_no), p_app_no, p_reldate, p_purpcode, 'Cash', p_remarks);
+
+  INSERT INTO cashreleases (rel_no, amount, modecode, payref)
+  VALUES (TRIM(p_rel_no), p_amount, p_modecode, TRIM(p_payref));
+
+  COMMIT;
+END$$
+
+
+CREATE PROCEDURE sp_release_create_inkind(
+    IN p_rel_no VARCHAR(24), IN p_app_no VARCHAR(20), IN p_reldate DATE,
+    IN p_purpcode VARCHAR(3), IN p_itemcode VARCHAR(16), IN p_qty DECIMAL(10,2),
+    IN p_remarks VARCHAR(500))
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+  START TRANSACTION;
+
+  IF EXISTS (SELECT 1 FROM releases WHERE rel_no = TRIM(p_rel_no)) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'That release reference already exists.';
+  END IF;
+  CALL sp_release_check_app(p_app_no);
+  IF NOT EXISTS (SELECT 1 FROM items WHERE itemcode = p_itemcode) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Choose a recognized item from the catalog.';
+  END IF;
+
+  -- one row per item category; a multi-item distribution gets several
+  -- release references, not one combined quantity
+  INSERT INTO releases (rel_no, app_no, reldate, purpcode, reltype, remarks)
+  VALUES (TRIM(p_rel_no), p_app_no, p_reldate, p_purpcode, 'InKind', p_remarks);
+
+  INSERT INTO inkindreleases (rel_no, itemcode, qty)
+  VALUES (TRIM(p_rel_no), p_itemcode, p_qty);
+
+  COMMIT;
+END$$
+
+
+CREATE PROCEDURE sp_release_read(IN p_rel_no VARCHAR(24))
+BEGIN
+  SELECT r.rel_no, r.app_no, ap.hh_no,
+         CONCAT(hh.rep_last, ', ', hh.rep_frst) AS representative,
+         r.reldate, r.purpcode, p.purpname, r.reltype, r.remarks
+    FROM releases r
+    JOIN applications ap ON ap.app_no   = r.app_no
+    JOIN households   hh ON hh.hh_no    = ap.hh_no
+    JOIN purposes     p  ON p.purpcode  = r.purpcode
+   WHERE r.rel_no = p_rel_no;
+
+  -- cash details, when this is a Cash release
+  SELECT cr.amount, cr.modecode, pm.modename, cr.payref
+    FROM cashreleases cr
+    JOIN paymodes pm ON pm.modecode = cr.modecode
+   WHERE cr.rel_no = p_rel_no;
+
+  -- item details, when this is an InKind release
+  SELECT ik.itemcode, i.itemname, ik.qty, i.measure
+    FROM inkindreleases ik
+    JOIN items i ON i.itemcode = ik.itemcode
+   WHERE ik.rel_no = p_rel_no;
+END$$
+
+
+CREATE PROCEDURE sp_release_correct(
+    IN p_rel_no VARCHAR(24),
+    -- permitted corrections: release date, purpose, remarks, and the
+    -- applicable cash or item details; identity and form never change
+    IN p_new_reldate DATE, IN p_new_purpcode VARCHAR(3), IN p_new_remarks VARCHAR(500),
+    IN p_new_amount DECIMAL(12,2), IN p_new_modecode VARCHAR(3), IN p_new_payref VARCHAR(60),
+    IN p_new_qty DECIMAL(10,2),
+    -- the values the form loaded with sp_release_read
+    IN p_old_reldate DATE, IN p_old_purpcode VARCHAR(3),
+    IN p_old_remarks VARCHAR(500),
+    IN p_old_amount DECIMAL(12,2), IN p_old_modecode VARCHAR(3), IN p_old_payref VARCHAR(60),
+    IN p_old_qty DECIMAL(10,2))
+BEGIN
+  DECLARE v_type   VARCHAR(10);
+  DECLARE v_same   INT DEFAULT 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+  START TRANSACTION;
+
+  SELECT reltype INTO v_type FROM releases WHERE rel_no = p_rel_no FOR UPDATE;
+  IF v_type IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This release no longer exists.';
+  END IF;
+
+  -- stale-save check: the row must still have the values the form loaded
+  SELECT COUNT(*) INTO v_same
+    FROM releases
+   WHERE rel_no = p_rel_no
+     AND reldate  <=> p_old_reldate
+     AND purpcode <=> p_old_purpcode
+     AND CAST(remarks AS BINARY) <=> CAST(p_old_remarks AS BINARY);
+  IF v_same = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another user changed or deleted this release after you opened it. Reload it and try again.';
+  END IF;
+
+  UPDATE releases
+     SET reldate = p_new_reldate, purpcode = p_new_purpcode,
+         remarks = p_new_remarks
+   WHERE rel_no = p_rel_no;
+
+  IF v_type = 'Cash' THEN
+    UPDATE cashreleases
+       SET amount = p_new_amount, modecode = p_new_modecode, payref = TRIM(p_new_payref)
+     WHERE rel_no = p_rel_no
+       AND amount   <=> p_old_amount
+       AND modecode <=> p_old_modecode
+       AND CAST(payref AS BINARY) <=> CAST(p_old_payref AS BINARY);
+    IF ROW_COUNT() = 0 THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The cash details were changed after you opened this release. Reload it and try again.';
+    END IF;
+  ELSE
+    UPDATE inkindreleases
+       SET qty = p_new_qty
+     WHERE rel_no = p_rel_no
+       AND qty <=> p_old_qty;
+    IF ROW_COUNT() = 0 THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The item details were changed after you opened this release. Reload it and try again.';
+    END IF;
+  END IF;
+
+  COMMIT;
+END$$
+
+
+CREATE PROCEDURE sp_release_delete_erroneous(IN p_rel_no VARCHAR(24), IN p_confirm_erroneous BOOLEAN)
+BEGIN
+  IF p_confirm_erroneous IS NOT TRUE THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Confirm that this entry did not represent a valid completed distribution.';
+  END IF;
+  DELETE FROM releases WHERE rel_no = p_rel_no;
+  IF ROW_COUNT() = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This release no longer exists.';
+  END IF;
+END$$
+
+
+CREATE PROCEDURE sp_release_search(
+    IN p_rel_no VARCHAR(24), IN p_app_no VARCHAR(20), IN p_hh_no VARCHAR(16),
+    IN p_from DATE, IN p_to DATE, IN p_purpcode VARCHAR(3), IN p_reltype VARCHAR(10),
+    IN p_modecode VARCHAR(3), IN p_payref VARCHAR(60), IN p_itemcode VARCHAR(16))
+BEGIN
+  IF p_from IS NOT NULL AND p_to IS NOT NULL AND p_from > p_to THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The first date must be no later than the last date.';
+  END IF;
+  IF p_reltype IS NOT NULL AND p_reltype NOT IN ('Cash','InKind') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The form must be Cash or InKind.';
+  END IF;
+  SELECT r.rel_no, r.app_no, ap.hh_no,
+         CONCAT(hh.rep_last, ', ', hh.rep_frst) AS representative,
+         r.reldate, p.purpname,
+         r.reltype,
+         CASE WHEN r.reltype = 'Cash'
+              THEN CONCAT(FORMAT(cr.amount, 2), ' / ', pm.modename)
+              ELSE CONCAT(ik.qty, ' ', i.measure, ' / ', i.itemname)
+         END AS details
+    FROM releases r
+    JOIN applications ap ON ap.app_no   = r.app_no
+    JOIN households   hh ON hh.hh_no    = ap.hh_no
+    JOIN purposes     p  ON p.purpcode  = r.purpcode
+    LEFT JOIN cashreleases   cr ON cr.rel_no   = r.rel_no
+    LEFT JOIN paymodes       pm ON pm.modecode = cr.modecode
+    LEFT JOIN inkindreleases ik ON ik.rel_no   = r.rel_no
+    LEFT JOIN items          i  ON i.itemcode  = ik.itemcode
+   WHERE (p_rel_no   IS NULL OR r.rel_no LIKE CONCAT('%', p_rel_no, '%'))
+     AND (p_app_no   IS NULL OR r.app_no = p_app_no)
+     AND (p_hh_no    IS NULL OR ap.hh_no = p_hh_no)
+     AND (p_from     IS NULL OR r.reldate >= p_from)
+     AND (p_to       IS NULL OR r.reldate <= p_to)
+     AND (p_purpcode IS NULL OR r.purpcode = p_purpcode)
+     AND (p_reltype  IS NULL OR r.reltype  = p_reltype)
+     AND (p_modecode IS NULL OR cr.modecode = p_modecode)
+     AND (p_payref   IS NULL OR cr.payref LIKE CONCAT('%', p_payref, '%'))
+     AND (p_itemcode IS NULL OR ik.itemcode = p_itemcode)
+   ORDER BY r.reldate DESC, r.rel_no;
+END$$
+
+
+CREATE PROCEDURE sp_release_applications(IN p_keyword VARCHAR(200))
+BEGIN
+  -- approved applications that can receive a release
+  SELECT ap.app_no, ap.hh_no,
+         CONCAT(hh.rep_last, ', ', hh.rep_frst) AS representative,
+         ap.aidtype, ap.decdate, s.statname
+    FROM applications ap
+    JOIN households hh ON hh.hh_no = ap.hh_no
+    JOIN appstats   s  ON s.statcode = ap.statcode
+   WHERE ap.statcode = 'APR'
+     AND (p_keyword IS NULL OR LOCATE(p_keyword, ap.app_no) > 0
+          OR LOCATE(p_keyword, hh.rep_last) > 0 OR LOCATE(p_keyword, hh.rep_frst) > 0)
+   ORDER BY ap.decdate DESC, ap.app_no;
+END$$
+
+CREATE PROCEDURE sp_release_purposes()
+BEGIN
+  SELECT purpcode, purpname FROM purposes WHERE active = 1 ORDER BY purpname;
+END$$
+
+CREATE PROCEDURE sp_release_paymodes()
+BEGIN
+  SELECT modecode, modename FROM paymodes WHERE active = 1 ORDER BY modename;
+END$$
+
+CREATE PROCEDURE sp_release_items(IN p_keyword VARCHAR(120))
+BEGIN
+  SELECT itemcode, itemname, measure
+    FROM items
+   WHERE p_keyword IS NULL OR LOCATE(p_keyword, itemname) > 0
+   ORDER BY itemname;
+END$$
+
+
+CREATE PROCEDURE sp_report4_cash_releases(
+    IN p_from DATE, IN p_to DATE, IN p_aidtype VARCHAR(20), IN p_purpcode VARCHAR(3),
+    IN p_modecode VARCHAR(3), IN p_brgycode VARCHAR(12), IN p_min_total DECIMAL(14,2))
+BEGIN
+  IF p_from IS NULL OR p_to IS NULL OR p_from > p_to THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Enter both release dates, with the first no later than the last.';
+  END IF;
+  IF p_min_total IS NULL OR p_min_total < 0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The minimum total pesos must be 0 or more.';
+  END IF;
+  SET p_aidtype  = NULLIF(TRIM(p_aidtype), '');
+  SET p_purpcode = NULLIF(TRIM(p_purpcode), '');
+  SET p_modecode = NULLIF(TRIM(p_modecode), '');
+  SET p_brgycode = NULLIF(TRIM(p_brgycode), '');
+  IF p_aidtype IS NOT NULL AND p_aidtype NOT IN ('HousingPlacement', 'HomeRepair') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The stream must be HousingPlacement or HomeRepair.';
+  END IF;
+
+  -- cash entries only; in-kind rows are excluded, not counted as zero value.
+  -- no allocation join: each release contributes its amount exactly once.
+  SELECT ap.aidtype                    AS assistance_stream,
+         r.purpcode, p.purpname,
+         cr.modecode, pm.modename      AS payment_method,
+         COUNT(r.rel_no)               AS cash_release_count,
+         COUNT(DISTINCT r.app_no)      AS distinct_applications,
+         COUNT(DISTINCT ap.hh_no)      AS distinct_households,
+         SUM(cr.amount)                AS total_released_pesos
+    FROM releases r
+    JOIN cashreleases cr ON cr.rel_no  = r.rel_no
+    JOIN applications ap ON ap.app_no  = r.app_no
+    JOIN purposes     p  ON p.purpcode = r.purpcode
+    JOIN paymodes     pm ON pm.modecode = cr.modecode
+   WHERE r.reltype = 'Cash'
+     AND r.reldate >= p_from AND r.reldate <= p_to
+     AND (p_aidtype  IS NULL OR ap.aidtype  = p_aidtype)
+     AND (p_purpcode IS NULL OR r.purpcode = p_purpcode)
+     AND (p_modecode IS NULL OR cr.modecode = p_modecode)
+     AND (p_brgycode IS NULL OR ap.brgycode = p_brgycode)
+   GROUP BY ap.aidtype, r.purpcode, p.purpname, cr.modecode, pm.modename
+  HAVING SUM(cr.amount) >= p_min_total
+   ORDER BY total_released_pesos DESC, ap.aidtype, r.purpcode, cr.modecode;
+END$$
+
 
 
 
@@ -1164,9 +1478,21 @@ GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report1_household_participation TO g1
 -- MEMBER 3: add GRANT EXECUTE lines for your procedures here (not delete)
 
 -- MEMBER 4: add GRANT EXECUTE lines for your procedures here (not delete)
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_check_app TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_applications TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_purposes TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_paymodes TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_items TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_create_cash TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_create_inkind TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_read TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_correct TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_search TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report4_cash_releases TO g12_staff;
 
 GRANT g12_staff TO g12_supervisor;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_delete TO g12_supervisor;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_alloc_delete_erroneous TO g12_supervisor;
 -- MEMBERS 1, 3, 4: add your delete procedures here, granted to g12_supervisor only
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_delete TO g12_supervisor;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_delete_erroneous TO g12_supervisor;
