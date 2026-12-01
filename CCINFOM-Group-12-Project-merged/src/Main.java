@@ -13,16 +13,16 @@ public class Main {
             JPanel p = new JPanel(new GridLayout(5, 1, 10, 10));
             p.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
 
-            JButton households   = new JButton("Households (Member 1)");
-            JButton units        = new JButton("Housing Units and Allocations (Member 2)");
-            JButton applications = new JButton("Applications (Member 3)");
-            JButton releases     = new JButton("Assistance Releases (Member 4)");
+            JButton households   = new JButton("Households");
+            JButton units        = new JButton("Housing Units and Allocations");
+            JButton applications = new JButton("Applications");
+            JButton releases     = new JButton("Assistance Releases");
             JButton exit         = new JButton("Exit");
 
-            households.addActionListener(e -> Member1Frame.open());         // Member 1
+            households.addActionListener(e -> Member1Frame.open());
             units.addActionListener(e -> Member2Frame.open());
-            applications.addActionListener(e -> Member3Frame.open());    // Member 3
-            releases.addActionListener(e -> Member4Frame.open());        // Member 4
+            applications.addActionListener(e -> Member3Frame.open());
+            releases.addActionListener(e -> Member4Frame.open());
             exit.addActionListener(e -> System.exit(0));
 
             for (JButton b : new JButton[]{households, units, applications, releases, exit}) p.add(b);
