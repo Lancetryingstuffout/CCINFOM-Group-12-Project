@@ -1583,9 +1583,10 @@ GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_report3_applications_by_locality TO g
 
 
 -- MEMBER 4: add GRANT EXECUTE lines for your procedures here (not delete)
-
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_delete TO g12_staff;
 GRANT g12_staff TO g12_supervisor;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_delete TO g12_supervisor;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_alloc_delete_erroneous TO g12_supervisor;
 -- MEMBERS 1, 3, 4: add your delete procedures here, granted to g12_supervisor only
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_delete TO g12_supervisor;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_delete TO g12_supervisor;

@@ -1,6 +1,6 @@
 import GUI.Member1Frame;
 import GUI.Member2Frame;
-// import Views.Member3Frame;
+import GUI.Member3Frame;
 // import Views.Member4Frame;
 
 import javax.swing.*;
@@ -21,7 +21,7 @@ public class Main {
 
             households.addActionListener(e -> Member1Frame.open());         // Member 1
             units.addActionListener(e -> Member2Frame.open());
-            // applications.addActionListener(e -> Member3Frame.open());    // Member 3
+            applications.addActionListener(e -> Member3Frame.open());    // Member 3
             // releases.addActionListener(e -> Member4Frame.open());        // Member 4
             exit.addActionListener(e -> System.exit(0));
 
