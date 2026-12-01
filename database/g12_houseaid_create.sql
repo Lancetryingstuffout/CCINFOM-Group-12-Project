@@ -1410,6 +1410,20 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The stream must be HousingPlacement or HomeRepair.';
   END IF;
 
+  -- first result set: the report header every screen must display
+  -- (title, member owner, inclusive dates, date basis, selected filters, minimum)
+  SELECT 'Report 4: Recorded Cash Releases by Assistance Stream, Purpose, and Method'
+                                       AS title,
+         'Member 4'                    AS member_owner,
+         p_from                        AS date_from,
+         p_to                          AS date_to,
+         'Actual release date'         AS date_basis,
+         COALESCE(p_aidtype,  'All streams')    AS filter_stream,
+         COALESCE(p_purpcode, 'All purposes')   AS filter_purpose,
+         COALESCE(p_modecode, 'All methods')    AS filter_method,
+         COALESCE(p_brgycode, 'All barangays')  AS filter_brgy,
+         p_min_total                   AS applicable_minimum_pesos;
+
   -- cash entries only; in-kind rows are excluded, not counted as zero value.
   -- no allocation join: each release contributes its amount exactly once.
   SELECT ap.aidtype                    AS assistance_stream,
