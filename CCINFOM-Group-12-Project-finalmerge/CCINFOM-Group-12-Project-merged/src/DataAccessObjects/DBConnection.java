@@ -8,23 +8,16 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-/**
- * Database connection settings.
- *
- * No username or password is stored in the code. The user logs in once when
- * the app starts, with their own MySQL account. What that account may do comes
- * from its database role: only accounts with the g12_staff role (see the
- * end of the SQL script) can use the system.
- */
+
 public class DBConnection {
     private static final String URL = "jdbc:mysql://localhost:3306/G12_houseaid";
 
     private static String user;        // set by login()
     private static String password;
 
-    /**
-     * Shows the login window until a working account is entered.
-     * Returns false if the user cancels.
+    /*
+      Shows the login window until a working account is entered
+      Returns false if the user cancels
      */
     public static boolean login(Component parent) {
         JTextField userField = new JTextField(user == null ? "" : user, 16);
@@ -60,10 +53,10 @@ public class DBConnection {
         }
     }
 
-    /** The logged-in username, or null before login. */
+    // The logged-in username, or null before login
     public static String currentUser() { return user; }
 
-    /** "Staff" or "Full access" (e.g. root), for showing in the menu. */
+    // "Staff" or "Full access" (e.g. root), for showing in the menu
     public static String currentRole() {
         try (Connection c = getConnection(); Statement s = c.createStatement();
              ResultSet rs = s.executeQuery("SELECT CURRENT_ROLE()")) {
@@ -75,7 +68,7 @@ public class DBConnection {
         }
     }
 
-    /** Opens a connection as the logged-in user (asks to log in first if needed). */
+    // Opens a connection as the logged-in user (asks to log in first if needed)
     public static Connection getConnection() throws SQLException {
         if (user == null && !login(null)) {
             throw new SQLException("You are not logged in.");
