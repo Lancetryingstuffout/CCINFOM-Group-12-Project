@@ -3,10 +3,9 @@
   <component name="NewModuleRootManager" inherit-compiler-output="true">
     <exclude-output />
     <content url="file://$MODULE_DIR$">
-      <sourceFolder url="file://$MODULE_DIR$/CCINFOM-Group-12-Project-merged/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/CCINFOM-Group-12-Project-finalmerge-fixed/CCINFOM-Group-12-Project-finalmerge/CCINFOM-Group-12-Project-merged/src" isTestSource="false" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />
-    <orderEntry type="library" exported="" name="mysql-connector-j-26.10.0" level="project" />
   </component>
 </module>
