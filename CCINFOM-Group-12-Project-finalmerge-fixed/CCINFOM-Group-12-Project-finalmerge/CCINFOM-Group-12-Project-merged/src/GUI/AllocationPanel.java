@@ -145,7 +145,7 @@ public class AllocationPanel extends JPanel {
         }
     }
 
-    // Fix a wrongly typed allocation or move-in date on an active allocation.
+    /** Fix a wrongly typed allocation or move-in date on an active allocation. */
     private void correct() {
         String alloc = selectedAlloc();
         if (alloc == null) return;
@@ -175,7 +175,7 @@ public class AllocationPanel extends JPanel {
         }
     }
 
-    // Remove an allocation that was entered by mistake (not a real move-out or cancellation).
+    /** Remove an allocation that was entered by mistake (not a real move-out or cancellation). */
     private void delete() {
         String alloc = selectedAlloc();
         if (alloc == null) return;
@@ -196,7 +196,7 @@ public class AllocationPanel extends JPanel {
         }
     }
 
-    // JDBC drivers return DATE columns as java.sql.Date or LocalDate.
+    /** JDBC drivers return DATE columns as java.sql.Date or LocalDate. */
     private static LocalDate toDate(Object o) {
         if (o == null) return null;
         if (o instanceof LocalDate) return (LocalDate) o;

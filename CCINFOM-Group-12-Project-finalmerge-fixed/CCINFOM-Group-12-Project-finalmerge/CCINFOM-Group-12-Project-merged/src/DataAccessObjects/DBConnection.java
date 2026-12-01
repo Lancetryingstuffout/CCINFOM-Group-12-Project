@@ -13,9 +13,8 @@ import java.sql.Statement;
  *
  * No username or password is stored in the code. The user logs in once when
  * the app starts, with their own MySQL account. What that account may do comes
- * from its database role (see the ROLES section of the SQL script):
- *   g12_staff       view, add, edit, and run everyday actions
- *   g12_supervisor  everything staff can do, plus the delete actions
+ * from its database role: only accounts with the g12_staff role (see the
+ * end of the SQL script) can use the system.
  */
 public class DBConnection {
     private static final String URL = "jdbc:mysql://localhost:3306/G12_houseaid";
@@ -64,12 +63,11 @@ public class DBConnection {
     /** The logged-in username, or null before login. */
     public static String currentUser() { return user; }
 
-    /** "Supervisor", "Staff", or "Full access" (e.g. root), for showing in the menu. */
+    /** "Staff" or "Full access" (e.g. root), for showing in the menu. */
     public static String currentRole() {
         try (Connection c = getConnection(); Statement s = c.createStatement();
              ResultSet rs = s.executeQuery("SELECT CURRENT_ROLE()")) {
             String role = rs.next() ? String.valueOf(rs.getString(1)) : "";
-            if (role.contains("g12_supervisor")) return "Supervisor";
             if (role.contains("g12_staff")) return "Staff";
             return "Full access";
         } catch (SQLException e) {

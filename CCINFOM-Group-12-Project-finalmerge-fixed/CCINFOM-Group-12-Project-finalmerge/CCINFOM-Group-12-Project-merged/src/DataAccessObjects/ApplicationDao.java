@@ -205,7 +205,7 @@ public class ApplicationDao {
         switch (e.getErrorCode()) {
             case 1370, 1142:
                 return "Your database account is not allowed to do this.\n"
-                        + "Only a supervisor can delete records.";
+                        + "It needs the g12_staff role.";
             case 1213:
                 return "Another user was saving at the same time. Please try again.";
             case 1452:

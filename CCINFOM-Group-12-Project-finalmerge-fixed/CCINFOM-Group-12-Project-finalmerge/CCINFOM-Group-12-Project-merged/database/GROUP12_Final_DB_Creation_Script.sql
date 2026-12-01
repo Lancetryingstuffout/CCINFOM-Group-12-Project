@@ -3535,7 +3535,14 @@ BEGIN
      AND floorar  = p_old_floorar  AND capacity = p_old_capacity
      AND recdate  = p_old_recdate  AND statcode = p_old_statcode;
 
-  IF ROW_COUNT() = 0 THEN
+  -- ROW_COUNT() is 0 when the row matched but nothing changed (saving without edits), so only
+  -- treat it as a stale save if the row no longer has the values staff opened.
+  IF ROW_COUNT() = 0 AND NOT EXISTS (SELECT 1 FROM housingunits
+        WHERE unit_no  = p_unit_no
+          AND projcode = p_old_projcode AND address  = p_old_address
+          AND typecode = p_old_typecode
+          AND floorar  = p_old_floorar  AND capacity = p_old_capacity
+          AND recdate  = p_old_recdate  AND statcode = p_old_statcode) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Another user changed or deleted this unit after you opened it. Reload it and try again.';
   END IF;
 END$$
@@ -3678,7 +3685,13 @@ BEGIN
      AND statcode IN ('RSV','OCC')
      AND allocdt = p_old_allocdt
      AND (moveindt = p_old_moveindt OR (moveindt IS NULL AND p_old_moveindt IS NULL));
-  IF ROW_COUNT() = 0 THEN
+  -- ROW_COUNT() is 0 when the row matched but nothing changed (saving without edits), so only
+  -- treat it as a stale save if the row no longer has the values staff opened.
+  IF ROW_COUNT() = 0 AND NOT EXISTS (SELECT 1 FROM allocations
+        WHERE alloc_no = p_alloc_no
+          AND statcode IN ('RSV','OCC')
+          AND allocdt = p_old_allocdt
+          AND (moveindt = p_old_moveindt OR (moveindt IS NULL AND p_old_moveindt IS NULL))) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'This allocation was changed or closed after you opened it. Reload it and try again.';
   END IF;
 END$$
@@ -4494,7 +4507,12 @@ BEGIN
        AND amount   <=> p_old_amount
        AND modecode <=> p_old_modecode
        AND CAST(payref AS BINARY) <=> CAST(p_old_payref AS BINARY);
-    IF ROW_COUNT() = 0 THEN
+    -- 0 rows can also mean the cash details were saved unchanged; only refuse if they differ from what staff opened
+    IF ROW_COUNT() = 0 AND NOT EXISTS (SELECT 1 FROM cashreleases
+          WHERE rel_no = p_rel_no
+            AND amount   <=> p_old_amount
+            AND modecode <=> p_old_modecode
+            AND CAST(payref AS BINARY) <=> CAST(p_old_payref AS BINARY)) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The cash details were changed after you opened this release. Reload it and try again.';
     END IF;
   ELSE
@@ -4502,7 +4520,9 @@ BEGIN
        SET qty = p_new_qty
      WHERE rel_no = p_rel_no
        AND qty <=> p_old_qty;
-    IF ROW_COUNT() = 0 THEN
+    -- 0 rows can also mean the quantity was saved unchanged
+    IF ROW_COUNT() = 0 AND NOT EXISTS (SELECT 1 FROM inkindreleases
+          WHERE rel_no = p_rel_no AND qty <=> p_old_qty) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'The item details were changed after you opened this release. Reload it and try again.';
     END IF;
   END IF;
@@ -4755,9 +4775,10 @@ END$$
 
 DELIMITER ;
 
--- Roles: staff can view, add and update records and run procedures; supervisors can also delete
-DROP ROLE IF EXISTS g12_staff, g12_supervisor;
-CREATE ROLE g12_staff, g12_supervisor;
+-- Role: only accounts given g12_staff can use the system. Deletes and other protected
+-- changes go through the procedures (no direct DELETE on the tables), so their rules always apply.
+DROP ROLE IF EXISTS g12_staff, g12_supervisor;   -- g12_supervisor only existed in an older version
+CREATE ROLE g12_staff;
 
 GRANT SELECT, INSERT, UPDATE ON G12_houseaid.* TO g12_staff;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_create TO g12_staff;
@@ -4805,26 +4826,19 @@ GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_barangay_rename TO g12_staff;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_project_rename TO g12_staff;
 GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_item_rename TO g12_staff;
 
-GRANT g12_staff TO g12_supervisor;
-GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_delete TO g12_supervisor;
-GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_alloc_delete_erroneous TO g12_supervisor;
-GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_delete TO g12_supervisor;
-GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_delete TO g12_supervisor;
-GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_delete_erroneous TO g12_supervisor;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_unit_delete TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_alloc_delete_erroneous TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_household_delete TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_application_delete TO g12_staff;
+GRANT EXECUTE ON PROCEDURE G12_houseaid.sp_release_delete_erroneous TO g12_staff;
 
 
--- DEMO LOGIN ACCOUNTS ------------------------------------------------------
--- The app asks for a MySQL username and password at startup. These two
--- accounts show the roles working: staff cannot delete, a supervisor can.
--- Change the passwords (or make your own accounts) for real use.
---   staff       / Staff#2026   -> g12_staff
---   supervisor  / Super#2026   -> g12_supervisor
-DROP USER IF EXISTS 'staff'@'localhost', 'supervisor'@'localhost';
+-- DEMO LOGIN ACCOUNT -------------------------------------------------------
+-- The app asks for a MySQL username and password at startup.
+-- Change the password (or make your own accounts with the g12_staff role) for real use.
+--   staff / Staff#2026   -> g12_staff
+DROP USER IF EXISTS 'staff'@'localhost', 'supervisor'@'localhost';   -- supervisor: older version
 
 CREATE USER 'staff'@'localhost' IDENTIFIED BY 'Staff#2026';
 GRANT g12_staff TO 'staff'@'localhost';
 SET DEFAULT ROLE ALL TO 'staff'@'localhost';
-
-CREATE USER 'supervisor'@'localhost' IDENTIFIED BY 'Super#2026';
-GRANT g12_supervisor TO 'supervisor'@'localhost';
-SET DEFAULT ROLE ALL TO 'supervisor'@'localhost';

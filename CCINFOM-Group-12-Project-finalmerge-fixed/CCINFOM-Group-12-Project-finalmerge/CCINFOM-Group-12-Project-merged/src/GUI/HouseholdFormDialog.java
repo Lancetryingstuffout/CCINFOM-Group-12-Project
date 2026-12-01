@@ -10,7 +10,7 @@ import java.time.LocalDate;
 import java.util.List;
 import javax.swing.*;
 
-// One form for both Add and Edit.
+/** One form for both Add and Edit. */
 public class HouseholdFormDialog extends JDialog {
     private final HouseholdService service;
     private final Household original; // null means we are adding
@@ -78,7 +78,7 @@ public class HouseholdFormDialog extends JDialog {
         setLocationRelativeTo(owner);
     }
 
-    // The saved reference, or null if the user cancelled.
+    /** The saved reference, or null if the user cancelled. */
     public String getSavedNumber() {
         return savedNumber;
     }
@@ -130,7 +130,7 @@ public class HouseholdFormDialog extends JDialog {
         }
     }
 
-    // Collects the text typed in the form.
+    /** Collects the text typed in the form. */
     private HouseholdService.Input readForm() {
         return new HouseholdService.Input(
                 hhNoField.getText(), lastField.getText(), firstField.getText(),
@@ -139,7 +139,7 @@ public class HouseholdFormDialog extends JDialog {
                 phoneField.getText(), regDateField.getText());
     }
 
-    // Shows similar households. Returns true if this is a different one.
+    /** Shows similar households. Returns true if this is a different one. */
     private boolean confirmNewHousehold(List<String> matches) {
         String list = String.join("\n", matches.subList(0, Math.min(5, matches.size())));
         if (matches.size() > 5) {

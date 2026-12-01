@@ -75,7 +75,7 @@ public class UiHelper {
         return table.getModel().getValueAt(table.convertRowIndexToModel(view), column);
     }
 
-    //  input parsing: each shows a message and returns null if the input is bad
+    // ---- input parsing: each shows a message and returns null if the input is bad ----
 
     /** Blank -> null. Otherwise must be yyyy-MM-dd. */
     public static LocalDate date(Component parent, JTextField field, String label, boolean required)
@@ -116,7 +116,7 @@ public class UiHelper {
         public InputException(String message) { super(message); }
     }
 
-    // messages
+    // ---- messages -----------------------------------------------------------------
 
     public static void error(Component parent, Exception e) {
         String msg = (e instanceof SQLException) ? HousingUnitDao.userMessage((SQLException) e) : e.getMessage();

@@ -10,7 +10,7 @@ import javax.swing.table.DefaultTableModel;
 import DataAccessObjects.HouseholdDao.Application;
 import DataAccessObjects.HouseholdDao.Household;
 
-// Read-only window: one household and its applications.
+/** Read-only window: one household and its applications. */
 public class HouseholdDetailsDialog extends JDialog {
 
     public HouseholdDetailsDialog(Window owner, Household h, List<Application> applications) {

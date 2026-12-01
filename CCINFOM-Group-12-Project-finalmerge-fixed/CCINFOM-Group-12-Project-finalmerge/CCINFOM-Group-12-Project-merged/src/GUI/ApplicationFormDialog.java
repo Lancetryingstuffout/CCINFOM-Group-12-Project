@@ -15,7 +15,7 @@ import java.time.LocalDate;
 /**
  * Member 3: add or edit one application.
  * Adding: choose a household, its current details are copied into the application as a snapshot.
- * Editing: corrects the snapshot and the stream details, the state is changed with "Record decision".
+ * Editing: corrects the snapshot and the stream details; the state is changed with "Record decision".
  */
 public class ApplicationFormDialog extends JDialog {
 
@@ -166,13 +166,13 @@ public class ApplicationFormDialog extends JDialog {
         setLocationRelativeTo(owner);
     }
 
-    // Tiny holder so the constructor can keep the two lists together.
+    /** Tiny holder so the constructor can keep the two lists together. */
     private static class List2 {
         final java.util.List<Object[]> rows;
         List2(java.util.List<Object[]> rows) { this.rows = rows; }
     }
 
-    // Placement fields only for placement requests, repair fields only for repair requests.
+    /** Placement fields only for placement requests, repair fields only for repair requests. */
     private void updateStreamFields() {
         boolean placement = ApplicationDao.PLACEMENT.equals(UiHelper.code(stream));
         fromAddr.setEnabled(placement);
@@ -188,7 +188,7 @@ public class ApplicationFormDialog extends JDialog {
         }
     }
 
-    // choosing a household (adding only)
+    // ---- choosing a household (adding only) ----
 
     private void chooseHousehold() {
         String chosen = pickHousehold();
@@ -208,7 +208,7 @@ public class ApplicationFormDialog extends JDialog {
         }
     }
 
-    // Small search window. Returns the chosen household reference, or null.
+    /** Small search window. Returns the chosen household reference, or null. */
     private String pickHousehold() {
         JDialog d = new JDialog(this, "Find household", Dialog.ModalityType.APPLICATION_MODAL);
         JTextField keyword = new JTextField(22);
@@ -271,7 +271,7 @@ public class ApplicationFormDialog extends JDialog {
         return chosen[0];
     }
 
-    // saving
+    // ---- saving ----
 
     private void save() {
         try {
@@ -319,7 +319,7 @@ public class ApplicationFormDialog extends JDialog {
         }
     }
 
-    // decision (editing only)
+    // ---- decision (editing only) ----
 
     private void recordDecision() {
         try {
@@ -352,6 +352,6 @@ public class ApplicationFormDialog extends JDialog {
         }
     }
 
-    // True if the application was added, saved or decided.
+    /** True if the application was added, saved or decided. */
     public boolean wasSaved() { return saved; }
 }

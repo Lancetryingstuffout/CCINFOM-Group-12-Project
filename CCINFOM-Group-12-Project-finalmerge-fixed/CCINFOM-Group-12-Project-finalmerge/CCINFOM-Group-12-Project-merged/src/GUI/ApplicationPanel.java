@@ -11,7 +11,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
-// Member 3: search, add, edit and delete applications.
+/** Member 3: search, add, edit and delete applications. */
 public class ApplicationPanel extends JPanel {
 
     private final ApplicationDao dao;
@@ -75,10 +75,10 @@ public class ApplicationPanel extends JPanel {
         filters.add(row2);
         add(filters, BorderLayout.NORTH);
 
-        //  results
+        // ---- results ----
         add(new JScrollPane(table), BorderLayout.CENTER);
 
-        // - buttons
+        // ---- buttons ----
         JButton add = new JButton("Add application...");
         JButton edit = new JButton("Open / edit selected...");
         JButton delete = new JButton("Delete selected (entered in error)");
@@ -108,7 +108,7 @@ public class ApplicationPanel extends JPanel {
         search();          // list everything at first
     }
 
-    //  actions
+    // ---- actions ----
 
     private void search() {
         try {
@@ -157,7 +157,7 @@ public class ApplicationPanel extends JPanel {
         if (no != null) openDialog(no);
     }
 
-    // appNo null = add a new application.
+    /** appNo null = add a new application. */
     private void openDialog(String appNoToEdit) {
         try {
             ApplicationFormDialog dlg = new ApplicationFormDialog(
