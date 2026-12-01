@@ -6,7 +6,7 @@ import java.sql.SQLException;
 
 // Database connection settings
 public class DBConnection {
-    private static final String URL = "jdbc:mysql://localhost:3306/G12_houseaid"; // might change as well
+    private static final String URL = "jdbc:mysql://localhost:3306/g12_houseaid"; // might change as well
     private static final String USER = "root";                              // your mysql username
     private static final String PASSWORD = "yourpasswordhere"; // your MySQL password
 
