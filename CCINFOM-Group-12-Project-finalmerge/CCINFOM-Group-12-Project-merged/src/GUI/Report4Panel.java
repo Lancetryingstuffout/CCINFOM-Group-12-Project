@@ -12,7 +12,7 @@ import java.time.LocalDate;
  * Report 4: Recorded Cash Releases by Assistance Stream, Purpose, and Method (Member 4).
  * One row per assistance stream, release purpose, and payment method, with the
  * cash-release count, distinct applications, distinct households, and total pesos.
- * Only actual cash entries contribute. in-kind releases are excluded.
+ * Only actual cash entries contribute; in-kind releases are excluded.
  */
 public class Report4Panel extends JPanel {
 
