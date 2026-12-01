@@ -9,28 +9,28 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Member 1 database stuff: households and Report 1.
- * The queries are in the stored procedures of the SQL script.
+/*
+  Member 1 database stuff: households and Report 1
+  The queries are in the stored procedures of the SQL script
  */
 public class HouseholdDao {
 
-    // One household's saved values. income, incomeDate and phone can be null.
+    // One household's saved values. income, incomeDate and phone can be null
     public record Household(String hhNo, String repLast, String repFirst, String address,
                             String brgyCode, String brgyName, int size, BigDecimal income,
                             LocalDate incomeDate, String phone, LocalDate regDate) {
     }
 
-    // One application of a household, shown in the details window.
+    // One application of a household, shown in the details window
     public record Application(String appNo, LocalDate appDate,
                               String aidType, String status, LocalDate decisionDate) {
     }
 
-    // One household together with its applications.
+    // One household together with its applications
     public record Details(Household household, List<Application> applications) {
     }
 
-    // One row of Report 1.
+    // One row of Report 1
     public record Participation(String hhNo, String repLast, String repFirst,
                                 String brgyCode, String brgyName, int applicationCount, int streamCount) {
     }
@@ -41,7 +41,7 @@ public class HouseholdDao {
         this.con = con;
     }
 
-    // List and search. A blank keyword returns every household.
+    // List and search. A blank keyword returns every household
     public List<Household> search(String keyword) throws SQLException {
         List<Household> households = new ArrayList<>();
         // try-with-resources closes everything automatically
@@ -56,7 +56,7 @@ public class HouseholdDao {
         return households;
     }
 
-    // One household and its applications. Returns null if it no longer exists.
+    // One household and its applications. Returns null if it no longer exists
     public Details read(String hhNo) throws SQLException {
         try (PreparedStatement ps = con.prepareStatement("CALL sp_household_read(?)")) {
             ps.setString(1, hhNo);
@@ -84,7 +84,7 @@ public class HouseholdDao {
         }
     }
 
-    // {code, "code - name"} rows for the barangay dropdowns.
+    // {code, "code - name"} rows for the barangay dropdowns
     public List<String[]> barangays() throws SQLException {
         String sql = "SELECT brgycode, brgyname FROM barangays ORDER BY brgycode";
         List<String[]> rows = new ArrayList<>();
@@ -98,7 +98,7 @@ public class HouseholdDao {
         return rows;
     }
 
-    // Households with the same full name, address, or phone.
+    // Households with the same full name, address, or phone
     public List<String> findPossibleMatches(Household h) throws SQLException {
         List<String> matches = new ArrayList<>();
         try (PreparedStatement ps = con.prepareStatement("CALL sp_household_matches(?, ?, ?, ?)")) {
@@ -117,7 +117,7 @@ public class HouseholdDao {
         return matches;
     }
 
-    // confirmedNew is true after staff reviewed the possible matches.
+    // confirmedNew is true after staff reviewed the possible matches
     public void create(Household h, boolean confirmedNew) throws SQLException {
         try (PreparedStatement ps = con.prepareStatement(
                 "CALL sp_household_create(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
