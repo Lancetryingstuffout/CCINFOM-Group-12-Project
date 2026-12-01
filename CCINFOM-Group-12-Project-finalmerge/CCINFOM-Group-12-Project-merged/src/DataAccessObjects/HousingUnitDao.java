@@ -11,7 +11,7 @@ import java.util.List;
 
 public class HousingUnitDao {
 
-    /** One housing unit, as the edit window uses it. */
+    // One housing unit, as the edit window uses it
     public static class Unit {
         public String unitNo, projCode, address, brgyCode, typeCode, statCode;
         public BigDecimal floorArea;
@@ -25,7 +25,6 @@ public class HousingUnitDao {
         this.con = con;
     }
 
-    // ---- dropdown choices: {code, name} ----
 
     public List<String[]> projects() throws SQLException {
         return pairs("SELECT projcode, projname FROM projects ORDER BY projname");
@@ -35,7 +34,6 @@ public class HousingUnitDao {
         return pairs("SELECT brgycode, brgyname FROM barangays ORDER BY brgyname");
     }
 
-    /** {projcode, brgycode} for every project: a unit's barangay is its project's. */
     public List<String[]> projectBarangays() throws SQLException {
         return pairs("SELECT projcode, brgycode FROM projects");
     }
@@ -44,7 +42,7 @@ public class HousingUnitDao {
         return pairs("SELECT typecode, typename FROM unittypes WHERE active = 1 ORDER BY typename");
     }
 
-    /** States that can be chosen by hand. */
+    // States that can be chosen by hand
     public List<String[]> unitStates() throws SQLException {
         return pairs("SELECT statcode, statname FROM unitstats "
                 + "WHERE active = 1 AND statcode IN ('AVL','MNT','RET') ORDER BY statname");
@@ -54,7 +52,7 @@ public class HousingUnitDao {
         return pairs("SELECT statcode, statname FROM allocstats ORDER BY statname");
     }
 
-    // ---- units ----
+    // units 
 
     public List<Object[]> searchUnits(String unitNo, String project, String barangay,
                                       String type, Integer minCapacity, String state) throws SQLException {
@@ -62,7 +60,7 @@ public class HousingUnitDao {
                 unitNo, project, barangay, type, minCapacity, state);
     }
 
-    /** Null if the unit no longer exists. */
+    // Null if the unit no longer exists
     public Unit readUnit(String unitNo) throws SQLException {
         try (PreparedStatement ps = prepare("CALL sp_unit_read(?)", unitNo)) {
             ps.execute();
@@ -97,7 +95,7 @@ public class HousingUnitDao {
         }
     }
 
-    /** The unit's barangay comes from its project, so it is not sent. */
+    // The unit's barangay comes from its project, so it is not sent
     public void createUnit(Unit u) throws SQLException {
         run("CALL sp_unit_create(?, ?, ?, ?, ?, ?, ?, ?)",
                 u.unitNo, u.projCode, u.address, u.typeCode,
@@ -117,7 +115,7 @@ public class HousingUnitDao {
         run("CALL sp_unit_delete(?)", unitNo);
     }
 
-    // ---- allocations ----
+    // allocations
 
     public List<Object[]> searchAllocations(String allocNo, String appNo, String hhNo,
                                             String unitNo, LocalDate from, LocalDate to, String state) throws SQLException {
@@ -170,7 +168,7 @@ public class HousingUnitDao {
         run("CALL sp_alloc_delete_erroneous(?, ?)", allocNo, confirmed);
     }
 
-    // ---- Report 2 ----
+    // Report 2 
 
     public List<Object[]> report2(LocalDate from, LocalDate to, String unitNo, String project,
                                   String type, String state, int minimum) throws SQLException {
@@ -178,7 +176,7 @@ public class HousingUnitDao {
                 text(from), text(to), unitNo, project, type, state, minimum);
     }
 
-    /** The message shown to the user for a database error. */
+    // The message shown to the user for a database error
     public static String userMessage(SQLException e) {
         switch (e.getErrorCode()) {
             case 1370, 1142:
@@ -201,7 +199,7 @@ public class HousingUnitDao {
         }
     }
 
-    // ---- helpers ----
+    //helpers
 
     private PreparedStatement prepare(String sql, Object... values) throws SQLException {
         PreparedStatement ps = con.prepareStatement(sql);
