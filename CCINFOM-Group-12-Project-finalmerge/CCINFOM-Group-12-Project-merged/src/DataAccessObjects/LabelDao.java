@@ -7,9 +7,9 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Shared labels: barangay, project and item names are stored once and used by many records.
- * Correcting a name here fixes it everywhere; codes never change.
+/*
+  Shared labels: barangay, project and item names are stored once and used by many records
+  Correcting a name here fixes it everywhere while codes dont change
  */
 public class LabelDao {
 
@@ -19,7 +19,7 @@ public class LabelDao {
         this.con = con;
     }
 
-    // ---- listings (last column is how many records use the code) ----
+    // listings 
 
     public List<Object[]> barangays() throws SQLException {
         return rows("SELECT b.brgycode, b.brgyname, "
@@ -42,7 +42,7 @@ public class LabelDao {
                 + "FROM items i ORDER BY i.itemcode", 4);
     }
 
-    // ---- corrections ----
+    // corrections 
 
     public void renameBarangay(String code, String oldName, String newName) throws SQLException {
         call("CALL sp_barangay_rename(?, ?, ?)", code, oldName, newName);
@@ -56,7 +56,7 @@ public class LabelDao {
         call("CALL sp_item_rename(?, ?, ?)", code, oldName, newName);
     }
 
-    // ---- helpers ----
+    // helpers 
 
     private void call(String sql, String code, String oldName, String newName) throws SQLException {
         try (PreparedStatement ps = con.prepareStatement(sql)) {
