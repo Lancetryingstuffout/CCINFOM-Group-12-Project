@@ -11,11 +11,11 @@ import java.util.List;
 
 public class ApplicationDao {
 
-    /** The two assistance streams (saved exactly as these labels). */
+    // ASsistance programs
     public static final String PLACEMENT = "HousingPlacement";
     public static final String REPAIR = "HomeRepair";
 
-    /** One application, as the edit window uses it. */
+    // One application as the edit window uses it
     public static class Application {
         public String appNo, hhNo, repLast, repFrst, aidType, statCode, statName;
         public LocalDate appDate, decDate;
@@ -30,7 +30,7 @@ public class ApplicationDao {
         public String propRef, workDesc;
     }
 
-    /** The current household profile, used to fill the snapshot when creating. */
+    // household profile 
     public static class Household {
         public String hhNo, repLast, repFrst, brgyCode;
         public int hhSize;
@@ -44,7 +44,7 @@ public class ApplicationDao {
         this.con = con;
     }
 
-    // ---- dropdown choices: {code, name} ----
+    // dropdown choices: code, name
 
     public List<String[]> barangays() throws SQLException {
         return pairs("SELECT brgycode, brgyname FROM barangays ORDER BY brgyname");
@@ -54,7 +54,7 @@ public class ApplicationDao {
         return pairs("SELECT statcode, statname FROM appstats WHERE active = 1 ORDER BY statname");
     }
 
-    /** The two streams as {label, label}. */
+    // label, label
     public List<String[]> streams() {
         List<String[]> out = new ArrayList<>();
         out.add(new String[] {PLACEMENT, PLACEMENT});
@@ -69,7 +69,7 @@ public class ApplicationDao {
         return rows("CALL sp_household_search(?)", keyword);
     }
 
-    /** Null if the household does not exist. */
+    // Null if the household does not exist
     public Household readHousehold(String hhNo) throws SQLException {
         try (PreparedStatement ps = prepare(
                 "SELECT hh_no, rep_last, rep_frst, brgycode, hhsize, income, incdate, regdate "
@@ -93,7 +93,7 @@ public class ApplicationDao {
 
     // ---- applications ----
 
-    /** dateBasis is "APP" (application date) or "DEC" (decision date). */
+    // dateBasis is "APP" (application date) or "DEC" (decision date).
     public List<Object[]> searchApplications(String appNo, String hhNo, String repName,
                                              String dateBasis, LocalDate from, LocalDate to,
                                              String stream, String barangay, String state) throws SQLException {
