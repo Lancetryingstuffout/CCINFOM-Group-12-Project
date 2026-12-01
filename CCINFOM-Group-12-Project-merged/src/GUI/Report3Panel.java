@@ -59,7 +59,7 @@ public class Report3Panel extends JPanel {
 
         JPanel inputs = new JPanel(new GridLayout(2, 1));
         inputs.setBorder(BorderFactory.createTitledBorder(
-                "Report 3: Applications by Locality, Assistance Stream, and State  |  Member 3"));
+                "Report 3: Applications by Locality, Assistance Stream, and State  |  Member 3 - Jaramillo, Keionna"));
         inputs.add(row1);
         inputs.add(row2);
 

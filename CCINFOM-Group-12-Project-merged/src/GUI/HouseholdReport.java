@@ -10,7 +10,7 @@ import java.util.List;
 /** Report 1: Household Application Participation. Owner: Member 1. */
 public class HouseholdReport {
     public static final String TITLE = "Household Application Participation";
-    public static final String OWNER = "Member 1 - Ariake";
+    public static final String OWNER = "Member 1 - Bago, Lance";
 
     private final HouseholdDao dao;
 

@@ -35,7 +35,7 @@ public class AllocationPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         state = UiHelper.combo(dao.allocationStates(), true);
 
-        // ---- search bar ----
+        // search bar
         JPanel search = new JPanel(new GridLayout(2, 1));
         search.setBorder(BorderFactory.createTitledBorder("Search allocations (leave blank for no filter; dates yyyy-MM-dd)"));
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT));

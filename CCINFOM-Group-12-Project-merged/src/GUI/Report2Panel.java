@@ -82,7 +82,7 @@ public class Report2Panel extends JPanel {
             UiHelper.fill(model, rows);
 
             header.setText(String.join("\n",
-                    "Report 2: Housing Unit Allocation Activity          Owner: Member 2",
+                    "Report 2: Housing Unit Allocation Activity          Owner: Member 2 - Legaspi, Patrick",
                     "Dates (inclusive): " + f + " to " + t
                             + "     Date basis: allocation date (ALLOCDT); units registered by " + t,
                     "Filters: unit = " + orAll(UiHelper.text(unitNo))
